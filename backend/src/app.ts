@@ -2,7 +2,9 @@ import express, { Express, Request, Response, NextFunction } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
+import swaggerUi from "swagger-ui-express";
 
+import { openApiSpec } from "./docs/openapi";
 import authRoutes from "./routes/auth.routes";
 import healthProfileRoutes from "./routes/healthProfile.routes";
 import mealRoutes from "./routes/meal.routes";
@@ -30,6 +32,20 @@ function getAllowedOrigins(): string[] | boolean {
   return raw.split(",").map((o) => o.trim()).filter(Boolean);
 }
 
+/**
+ * Redirect `/docs` -> `/docs/` (and `/api/docs` -> `/api/docs/`) so relative
+ * `./swagger-ui.*` asset links resolve under the docs mount path.
+ */
+function redirectMissingTrailingSlash(req: Request, res: Response, next: NextFunction): void {
+  const pathOnly = req.originalUrl.split("?")[0];
+  if (req.method === "GET" && req.path === "/" && !pathOnly.endsWith("/")) {
+    const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+    res.redirect(301, `${req.baseUrl}/${query}`);
+    return;
+  }
+  next();
+}
+
 export function createApp(): Express {
   const app = express();
 
@@ -43,6 +59,24 @@ export function createApp(): Express {
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ status: "ok", service: "fitfuel-backend", timestamp: new Date().toISOString() });
   });
+
+  // OpenAPI JSON spec & interactive Swagger UI (like FastAPI's /docs)
+  const swaggerUiOptions = { customSiteTitle: "FitFuel API Docs" };
+  app.get(["/openapi.json", "/api/openapi.json"], (_req: Request, res: Response) => {
+    res.json(openApiSpec);
+  });
+  app.use(
+    "/docs",
+    redirectMissingTrailingSlash,
+    swaggerUi.serveFiles(openApiSpec, swaggerUiOptions),
+    swaggerUi.setup(openApiSpec, swaggerUiOptions)
+  );
+  app.use(
+    "/api/docs",
+    redirectMissingTrailingSlash,
+    swaggerUi.serveFiles(openApiSpec, swaggerUiOptions),
+    swaggerUi.setup(openApiSpec, swaggerUiOptions)
+  );
 
   app.use("/api/auth", authRoutes);
   app.use("/api/health-profile", healthProfileRoutes);
